@@ -192,3 +192,65 @@ class ResumeTests(OfflineTest):
                 cli.resume()
         self.attach.assert_not_called()
         self.launch.assert_not_called()
+
+    def test_url_command_routes_to_resume_for_all_platforms(self):
+        for platform in ("qoj", "cf", "gym"):
+            with self.subTest(platform=platform):
+                _, state, _ = self.saved(platform=platform)
+                with patch("sys.argv", ["vp", "resume", state["url"]]):
+                    cli.main()
+                self.attach.assert_called_with(state["tmux_session"])
+        self.launch.assert_not_called()
+
+    def test_url_outside_folder_chooses_latest_saved_vp_without_changing_current(self):
+        old_path, _, _ = self.saved()
+        new_path, new_state, _ = self.saved(started=2000)
+        write_json(state_directory() / "current.json", {"state_path": str(old_path)})
+        with patch("pathlib.Path.cwd", return_value=self.root):
+            self.assertEqual(resume_state(new_state["url"]), (new_path, new_state))
+        self.assertEqual(read_json(state_directory() / "current.json")["state_path"], str(old_path))
+
+    def test_url_in_bound_folder_preserves_that_vp_even_when_a_newer_one_exists(self):
+        old_path, old_state, old_folder = self.saved()
+        self.saved(started=2000)
+        with patch("pathlib.Path.cwd", return_value=old_folder):
+            self.assertEqual(resume_state(old_state["url"]), (old_path, old_state))
+
+    def test_url_overrides_an_unrelated_folder(self):
+        path, state, _ = self.saved()
+        self.saved(platform="cf")
+        self.assertEqual(resume_state(state["url"]), (path, state))
+
+    def test_unknown_or_invalid_url_never_launches_or_prepares(self):
+        self.saved()
+        for url in ("https://qoj.ac/contest/999", "https://other.invalid/contest/2565", "not-a-url"):
+            with self.subTest(url=url), self.assertRaises(VPError):
+                cli.resume(url)
+        self.attach.assert_not_called()
+        self.launch.assert_not_called()
+
+    def test_url_normalization_uses_the_same_saved_vp(self):
+        path, state, _ = self.saved()
+        self.assertEqual(resume_state("http://qoj.ac/contest/2565/?locale=en"), (path, state))
+
+    def test_moved_bound_folder_recovers_without_rewriting_saved_files(self):
+        path, state, folder = self.saved()
+        (folder / "A.cpp").write_text("// existing code\n")
+        (folder / "A.pdf").write_bytes(b"existing PDF")
+        before = path.read_bytes()
+        config = (folder / "contest.json").read_bytes()
+        moved = self.root / "moved contest"
+        folder.rename(moved)
+        child = moved / "src"
+        child.mkdir()
+        self.exists.return_value = False
+        for url in (None, state["url"]):
+            with self.subTest(url=url), patch("pathlib.Path.cwd", return_value=child):
+                cli.resume(url)
+                recovered = self.launch.call_args.args[1]
+                self.assertEqual(recovered, {**state, "directory": str(moved)})
+        self.assertEqual(path.read_bytes(), before)
+        self.assertEqual((moved / "contest.json").read_bytes(), config)
+        self.assertEqual((moved / "A.cpp").read_text(), "// existing code\n")
+        self.assertEqual((moved / "A.pdf").read_bytes(), b"existing PDF")
+        self.assertFalse(folder.exists())

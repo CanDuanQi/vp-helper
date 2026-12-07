@@ -63,7 +63,7 @@ class PreparationTests(OfflineTest):
                 with self.subTest(platform=platform, config=config, answer=answer):
                     api, c = self.api(platform)
                     root = self.root / platform / str(index)
-                    directory = root / "Desktop" / c.directory_name
+                    directory = root / "Desktop" / "VP" / c.directory_name
                     directory.mkdir(parents=True)
                     source = directory / "A.cpp"
                     source.write_text("// existing code\n")
@@ -73,7 +73,7 @@ class PreparationTests(OfflineTest):
                     with patch("vp_helper.cli.load_account", return_value=config), \
                          patch("vp_helper.cli.adapter", return_value=api), \
                          patch("vp_helper.cli.state_directory", return_value=root / "state"), \
-                         patch("vp_helper.cli.desktop", return_value=root / "Desktop"), \
+                         patch("vp_helper.cli.workspace_directory", return_value=root / "Desktop" / "VP"), \
                          patch("vp_helper.cli.shutil.which", return_value="tmux"), \
                          patch("sys.stdin.isatty", return_value=True), patch("builtins.input", return_value=answer) as prompt, \
                          patch("vp_helper.cli.tmux_exists", return_value=False), \
@@ -106,7 +106,7 @@ class PreparationTests(OfflineTest):
             with self.subTest(session_exists=session_exists, running=running):
                 api, c = self.api("qoj")
                 root = self.root / f"resume-{session_exists}-{running}"
-                directory = root / "Desktop" / c.directory_name
+                directory = root / "Desktop" / "VP" / c.directory_name
                 directory.mkdir(parents=True)
                 (directory / "A.pdf").write_bytes(b"existing PDF")
                 state_path = root / "state/vp-qoj-2565-1000.json"
@@ -119,7 +119,7 @@ class PreparationTests(OfflineTest):
                 with patch("vp_helper.cli.load_account", return_value=config), \
                      patch("vp_helper.cli.adapter", return_value=api), \
                      patch("vp_helper.cli.state_directory", return_value=root / "state"), \
-                     patch("vp_helper.cli.desktop", return_value=root / "Desktop"), \
+                     patch("vp_helper.cli.workspace_directory", return_value=root / "Desktop" / "VP"), \
                      patch("vp_helper.cli.shutil.which", return_value="tmux"), \
                      patch("sys.stdin.isatty", return_value=True), patch("vp_helper.cli.time.time", return_value=1001 if running else 20000), \
                      patch("vp_helper.cli.tmux_exists", return_value=session_exists), \

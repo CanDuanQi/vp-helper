@@ -24,9 +24,9 @@ from .history_lines import enrich_history
 from .parsing import contest_url, contest_id_url
 from .qoj_snapshot import public_statistics as qoj_public_statistics
 from .receipts import ReceiptReader
-from .resume_context import resume_state
+from .resume_context import resume_state, restore_state_paths
 from .scoring import medal_lines, rank_of, rank_label, prize_of, recent_submissions, revealed_problems, score_submissions, statistics, submission_history
-from .storage import config_directory, desktop, file_lock, read_history, read_json, state_directory, update_history, write_json
+from .storage import config_directory, file_lock, read_json, read_vp_history, state_directory, update_history, workspace_directory, write_json
 from .tui import display, TerminalDashboard
 
 console = Console()
@@ -77,7 +77,7 @@ def load_account(platform: str) -> dict:
 
 
 def history() -> None:
-    rows = enrich_history(read_history(desktop() / "vp_history.csv"), state_directory())
+    rows = enrich_history(read_vp_history(), state_directory())
     table = Table(box=box.SIMPLE, header_style="bold")
     columns = ("start_time", "contest", "solved", "penalty", "rank", "prize", "gold_line", "silver_line", "bronze_line")
     for key in columns:
@@ -218,12 +218,14 @@ def prepare_start(url: str) -> tuple[Path, dict]:
             if same_contest and (running or tmux_exists(old.get("tmux_session", ""))):
                 # A resumed session still needs a usable local submission file;
                 # refreshing it never starts or resets the native participation.
+                old = restore_state_paths(Path(current["state_path"]), old)
                 config = load_account(platform)
                 api = adapter(canonical, config)
                 if api.handle != old.get("handle"):
                     raise VPError("The configured account changed; restore this VP's account before resuming it.")
                 directory = Path(old["directory"])
-                directory.mkdir(parents=True, exist_ok=True)
+                if not directory.is_dir():
+                    raise VPError("The saved contest directory moved. Run vp resume in its current location.")
                 configure_submit(api, Contest.from_dict(old["contest"]), directory)
                 bind_submit_context(directory, Path(current["state_path"]), old)
                 return Path(current["state_path"]), old
@@ -234,7 +236,7 @@ def prepare_start(url: str) -> tuple[Path, dict]:
         download_pdfs = pdf_download_enabled(config, prompt=not same_contest)
         console.print("Reading contest information…", markup=False)
         contest = api.prepare(download_pdfs=download_pdfs)
-        root = desktop()
+        root = workspace_directory()
         root.mkdir(parents=True, exist_ok=True)
         contest.directory_name = " ".join(contest.directory_name.split())
         directory = root / contest.directory_name
@@ -272,13 +274,13 @@ def start(url: str) -> None:
     open_session(path, state)
 
 
-def resume() -> None:
+def resume(url: str | None = None) -> None:
     if sys.platform != "linux" or not sys.stdin.isatty():
         raise VPError("Run vp resume in an interactive Ubuntu terminal.")
     if shutil.which("tmux") is None:
         raise VPError("tmux is missing; run the installer.")
     with file_lock(state_directory() / "start.lock"):
-        path, state = resume_state()
+        path, state = resume_state(url)
         platform = state["contest"]["platform"]
         config = read_json(config_directory() / "config.json")
         if not isinstance(config, dict):
@@ -322,7 +324,7 @@ def monitor(path: Path) -> None:
     if os.environ.get("TMUX") and os.environ.get("TERM") in ("screen", "tmux"):
         os.environ["TERM"] = "screen-256color"
     with file_lock(path.with_suffix(".monitor.lock"), nonblocking=True):
-        state = read_json(path)
+        state = restore_state_paths(path, read_json(path))
         contest = Contest.from_dict(state["contest"])
         config = read_json(config_directory() / "config.json")
         api = adapter(contest.url, config)
@@ -449,8 +451,8 @@ def main() -> None:
             console.print("VP Helper " + __version__, markup=False)
         elif args == ["history"]:
             history()
-        elif args == ["resume"]:
-            resume()
+        elif args and args[0] == "resume" and len(args) in (1, 2):
+            resume(args[1] if len(args) == 2 else None)
         elif len(args) == 2 and args[0] == "_monitor":
             monitor(Path(args[1]))
         elif len(args) == 2 and args[0] in ("cf", "qoj", "gym"):
@@ -458,9 +460,9 @@ def main() -> None:
         elif len(args) == 1 and args[0] not in ("-h", "--help"):
             start(args[0])
         elif args in ([], ["-h"], ["--help"]):
-            console.print("Usage: vp cf ID\n       vp qoj ID\n       vp gym ID\n       vp CONTEST_URL\n       vp resume\n       vp history\n       vp --version", markup=False)
+            console.print("Usage: vp cf ID\n       vp qoj ID\n       vp gym ID\n       vp CONTEST_URL\n       vp resume [CONTEST_URL]\n       vp history\n       vp --version", markup=False)
         else:
-            raise VPError("Usage: vp cf ID, vp qoj ID, vp gym ID, vp resume or vp history")
+            raise VPError("Usage: vp cf ID, vp qoj ID, vp gym ID, vp resume [CONTEST_URL] or vp history")
     except (VPError, OSError, subprocess.CalledProcessError) as exc:
         console.print("vp: " + str(exc), style="red", markup=False)
         raise SystemExit(1) from None

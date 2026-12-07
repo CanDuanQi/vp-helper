@@ -31,6 +31,10 @@ def desktop() -> Path:
     return Path.home() / "Desktop"
 
 
+def workspace_directory() -> Path:
+    return desktop() / "VP"
+
+
 def write_json(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     fd, temp = tempfile.mkstemp(prefix=".vp-", dir=path.parent)
@@ -76,6 +80,10 @@ def update_history(path: Path, row: dict) -> None:
         for attempt in range(5):
             stamp = _stamp(path)
             rows = read_history(path)
+            if stamp is None and path == workspace_directory() / "vp_history.csv":
+                # Seed the new default from the legacy CSV without moving or
+                # overwriting the user's original history file.
+                rows = read_history(desktop() / "vp_history.csv")
             key = str(row["start_time"]), str(row["url"])
             matched = False
             for old in rows:
@@ -122,3 +130,11 @@ def read_history(path: Path) -> list[dict]:
         if reader.fieldnames != FIELDS:
             raise VPError(f"Unexpected CSV columns in {path}; expected {','.join(FIELDS)}")
         return list(reader)
+
+
+def read_vp_history() -> list[dict]:
+    rows = {}
+    for path in (desktop() / "vp_history.csv", workspace_directory() / "vp_history.csv"):
+        for row in read_history(path):
+            rows[(row["start_time"], row["url"])] = row
+    return list(rows.values())
